@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Yapply fictional runner fixture</title>
+<style>
+body { font: 14px system-ui; max-width: 660px; margin: 16px auto; }
+label { display: block; margin: 6px 0; } input, textarea, select { font: inherit; }
+textarea { width: 96%; height: 60px; } fieldset { margin: 6px 0; }
+#options { padding: 4px; background: #eee; } [hidden] { display: none !important; }
+</style>
+<main id="fixture" data-case="__CASE__">
+<h1>Fictional application · __CASE__</h1>
+<p>No employer receives this form. All data stays on this local test server.</p>
+<form>
+<label>Full name <input id="name" name="name" required value="Replace this text"></label>
+<label>Project description <textarea id="essay" name="essay" required></textarea></label>
+<label>Country <select id="country" required><option value="">Choose</option><option value="US">United States</option></select></label>
+<label>State <select id="state" required disabled><option value="">Choose country first</option></select></label>
+<button id="custom" type="button" role="combobox" aria-label="Preferred team" aria-expanded="false">Choose team</button>
+<div id="options" role="listbox" hidden><button id="engineering" type="button" role="option">Engineering</button></div>
+<fieldset><legend>Available for the fictional role?</legend>
+<label><input id="yes" type="radio" name="available" value="Yes" required> Yes</label>
+<label><input type="radio" name="available" value="No"> No</label></fieldset>
+<label>Resume <input id="resume" type="file" required accept="application/pdf"></label><output id="resume-status">empty</output>
+<label>Cover letter <input id="cover" type="file" required accept="application/pdf"></label><output id="cover-status">empty</output>
+<label id="unknown-label" hidden>Unrecorded required fact <input id="unknown"></label>
+<p><button id="submit" type="submit">Submit fictional application</button></p>
+</form>
+<output id="receipt"></output><output id="error" role="alert"></output>
+<pre id="metrics" aria-label="Input event counts"></pre>
+</main>
+<script>
+const mode = '__CASE__', base = '__BASE__';
+const $ = id => document.getElementById(id);
+const model = {name:'', essay:'', country:'', state:'', team:'', available:''};
+const events = {input:0, blur:0, essayInput:0};
+const uploads = {};
+function metrics() { $('metrics').textContent = JSON.stringify(events); }
+for (const key of ['name','essay']) {
+  $(key).addEventListener('input', e => {model[key]=e.target.value; events.input++; if(key==='essay') events.essayInput++; metrics();});
+  $(key).addEventListener('blur', () => {events.blur++; metrics();});
+}
+$('country').addEventListener('change', e => {
+  model.country=e.target.value; model.state='';
+  $('state').innerHTML='<option value="">Choose</option><option value="IL">Illinois</option>';
+  $('state').disabled = !model.country;
+});
+$('state').addEventListener('change', e => {model.state=e.target.value;});
+$('custom').addEventListener('click', () => { $('options').hidden=false; $('custom').setAttribute('aria-expanded','true'); });
+$('engineering').addEventListener('click', () => {
+  model.team='Engineering'; $('custom').textContent=model.team;
+  $('custom').setAttribute('aria-expanded','false'); $('options').hidden=true;
+});
+for (const e of document.querySelectorAll('[name=available]')) e.addEventListener('change', () => { model.available=e.value; });
+for (const key of ['resume','cover']) $(key).addEventListener('change', async e => {
+  uploads[key]=false; $(key+'-status').textContent='uploading';
+  try {
+    const response=await fetch(base+'/upload/'+mode+'/'+key, {method:'POST', body:e.target.files[0]});
+    uploads[key]=response.ok;
+    $(key+'-status').textContent=response.ok ? 'complete' : 'failed';
+  } catch { $(key+'-status').textContent='failed'; }
+});
+if(mode==='unknown') { $('unknown-label').hidden=false; $('unknown').required=true; }
+document.querySelector('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  if(!uploads.resume || !uploads.cover) { $('error').textContent='Uploads incomplete'; return; }
+  $('submit').disabled=true;
+  try {
+    const response=await fetch(base+'/submit/'+mode, {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({values:model,events})});
+    const data=await response.json();
+    if(response.ok) { $('receipt').textContent=data.receipt; }
+    else { $('error').textContent='Fixture validation failed'; }
+  } catch { $('error').textContent='Outcome uncertain'; }
+});
+metrics();
+</script></html>

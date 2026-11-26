@@ -11,8 +11,7 @@ import time
 import uuid
 
 
-class ExecutionError(ValueError):
-    pass
+from .common import ExecutionError, canonical, digest, file_hash, atomic_json
 
 
 class ClosingConnection(sqlite3.Connection):
@@ -21,33 +20,6 @@ class ClosingConnection(sqlite3.Connection):
             return super().__exit__(*args)
         finally:
             self.close()
-
-
-def canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
-
-
-def digest(value):
-    return hashlib.sha256(canonical(value).encode()).hexdigest()
-
-
-def file_hash(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
-def atomic_json(path, value):
-    path = Path(path)
-    temp = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
-    try:
-        with temp.open("x", encoding="utf-8") as f:
-            f.write(canonical(value) + "\n")
-            f.flush()
-            import os
-            os.fsync(f.fileno())
-        temp.chmod(0o600)
-        temp.replace(path)
-    finally:
-        temp.unlink(missing_ok=True)
 
 
 class State:
@@ -112,6 +84,9 @@ class State:
             return json.loads(self.row(db, app)["packet"])
 
     def validate_packet(self, packet):
+        if packet.get('environment') == 'live':
+            from .adapters.greenhouse_packet import validate
+            return validate(packet, self.root)
         if packet.get("schema_version") != 1 or packet.get("environment") != "synthetic":
             raise ExecutionError("v2_requires_synthetic_packet")
         if packet.get("identity") != {"employer": "Example Robotics", "requisition": "SYN-001"}:
@@ -162,6 +137,14 @@ class State:
         with self.transaction() as db:
             row = self.row(db, app)
             self.validate_packet(json.loads(row["packet"]))
+            packet = json.loads(row['packet'])
+            if packet.get('environment') == 'live':
+                if actor != 'local-user':
+                    raise ExecutionError('live_approval_requires_local_user')
+                if not row['verification'] or row['paused']:
+                    raise ExecutionError('prepare_and_verify_live_packet_first')
+                if any(a['required'] and a.get('value') in (None, '', []) for a in packet['answers'].values()):
+                    raise ExecutionError('required_answer_missing')
             if fingerprint != row["hash"]:
                 raise ExecutionError("stale_packet_approval")
             if db.execute("SELECT 1 FROM attempts WHERE application=?", (app,)).fetchone():
@@ -171,6 +154,27 @@ class State:
             db.execute("UPDATE applications SET approval=? WHERE id=?", (canonical(approval), app))
             self.event(db, app, "approved", approval)
         return approval
+
+    def capture_demographics(self, app, generation, demographics):
+        """Only observed demographic fields may change during a retained live run."""
+        with self.transaction() as db:
+            row = self.row(db, app)
+            if row['generation'] != generation or db.execute('SELECT 1 FROM attempts WHERE application=?',(app,)).fetchone():
+                raise ExecutionError('cannot_update_packet_after_attempt_or_ownership_loss')
+            packet = json.loads(row['packet'])
+            if packet.get('environment') != 'live':raise ExecutionError('live_packet_required')
+            for key, answer in demographics.items():
+                if (not answer.get('demographic') or answer.get('source',{}).get('type')!='simplify-autofill'
+                        or (key in packet['answers'] and not packet['answers'][key].get('demographic'))):
+                    raise ExecutionError('only_demographics_may_be_captured')
+                packet['answers'][key] = answer
+            self.validate_packet(packet)
+            fingerprint = digest(packet)
+            if fingerprint != row['hash']:
+                db.execute('UPDATE applications SET packet=?,hash=?,approval=NULL,verification=NULL WHERE id=?',
+                           (canonical(packet),fingerprint,app))
+                self.event(db,app,'demographics_captured',{'packet_hash':fingerprint})
+            return packet
 
     def revoke(self, app):
         with self.transaction() as db:
@@ -285,6 +289,9 @@ class State:
             if (not attempt or receipt.get("application") != app or receipt.get("packet_hash") != row["hash"]
                     or receipt.get("identity") != packet["identity"] or not receipt.get("confirmation_id")):
                 raise ExecutionError("confirmation_does_not_match")
+            if packet.get('environment') == 'live':
+                from .adapters.greenhouse_packet import validate_receipt
+                validate_receipt(packet, receipt, self.root)
             if attempt["state"] == "confirmed":
                 evidence = json.loads(attempt["evidence"])
                 if file_hash(evidence["path"]) != evidence["sha256"]:
@@ -307,6 +314,15 @@ class State:
                 evidence = json.loads(attempt["evidence"])
                 if file_hash(evidence["path"]) != evidence["sha256"]:
                     raise ExecutionError("confirmation_evidence_changed")
+            if rows and any(json.loads(self.row(db,r['application'])['packet']).get('environment')=='live' for r in rows):
+                from .live import project_live
+                for row in rows:
+                    packet=json.loads(self.row(db,row['application'])['packet'])
+                    if packet['environment']!='live':raise ExecutionError('mixed_environment_projection')
+                    attempt=db.execute('SELECT * FROM attempts WHERE application=?',(row['application'],)).fetchone()
+                    project_live(packet,json.loads(row['receipt']),dict(attempt))
+                db.execute('UPDATE outbox SET done=1')
+                return {'environment':'live','applications':len(rows)}
             tracker = {"environment": "synthetic", "applications": {
                 row["application"]: {"status": "applied", "confirmation": json.loads(row["receipt"])} for row in rows}}
             atomic_json(self.root / "tracker.json", tracker)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the v2 synthetic execution slice. Real employer destinations are disabled."""
+"""Run synthetic demos or one locally reviewed live Greenhouse application."""
 from __future__ import annotations
 
 import argparse
@@ -71,7 +71,7 @@ def run_demo(root, scenario, headless=True):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, required=True, help="Dedicated synthetic output directory")
+    parser.add_argument("--root", type=Path, required=True, help="Synthetic output directory, or career workspace for live commands")
     sub = parser.add_subparsers(dest="command", required=True)
     demo = sub.add_parser("demo")
     demo.add_argument("--scenario", choices=("normal", "lost-response", "before-click", "watchdog"), default="normal")
@@ -80,9 +80,36 @@ def main(argv=None):
     serve = sub.add_parser("serve")
     serve.add_argument("--headless", action="store_true")
     sub.add_parser("status")
+    live = sub.add_parser('live')
+    live.add_argument('action',choices=('inspect','serve'))
+    live.add_argument('slug')
     args = parser.parse_args(argv)
     try:
-        if args.command == "init":
+        if args.command == 'live':
+            from yapply_execution.live import initialize_live, LivePortal
+            root, packet = initialize_live(args.root,args.slug)
+            if packet['missing']:
+                print(canonical({'state':'needs_input','missing':packet['missing'],'intake':str(root/(args.slug+'-intake.json'))}))
+                return 2
+            service = Service(root,LivePortal(packet),headless=False,app=args.slug)
+            server = None
+            try:
+                if args.action == 'inspect':
+                    service.prepare()
+                    print(canonical({'state':'ready_for_review','snapshot':str(root/'review.png'),'submitted':False}))
+                else:
+                    server,url=review_server(service)
+                    print(canonical({'review_url':url,'environment':'live','application':args.slug}),flush=True)
+                    server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                if server:server.server_close()
+                service.stop()
+                service.receipt_summary()
+                service.close()
+            return 0
+        elif args.command == "init":
             initialize(args.root)
             result = {"state": "initialized", "root": str(args.root.resolve())}
         elif args.command == "demo":

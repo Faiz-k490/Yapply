@@ -1,6 +1,7 @@
-"""Single-owner service and watchdog for the synthetic vertical slice."""
+"""Single-owner service and watchdog for reviewed synthetic and live runs."""
 from __future__ import annotations
 
+from contextlib import ExitStack
 import fcntl
 import json
 import os
@@ -34,7 +35,7 @@ class BrowserProcess:
             self.process.stdin.write(canonical({"origin": portal.origin, "nonce": portal.nonce,
                                                "profile": str(Path(root) / "browser-profile"),
                                                "root": str(Path(root).resolve()), "headless": headless,
-                                               "lock_fd": lock_fd}) + "\n")
+                                               "lock_fd": lock_fd, "packet": getattr(portal, "packet", None)}) + "\n")
             self.process.stdin.flush()
             response = self.receive(30)
             if not response.get("ready"):
@@ -107,7 +108,10 @@ class BrowserProcess:
 
 
 class Service:
-    def __init__(self, root, portal, headless=True):
+    def __init__(self, root, portal, headless=True, app=APP):
+        self.app = app
+        self.live = getattr(portal, "environment", "synthetic") == "live"
+        self.blocked = None
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.lock = (self.root / "service.lock").open("a")
@@ -116,6 +120,19 @@ class Service:
         except BlockingIOError as exc:
             self.lock.close()
             raise ExecutionError("service_already_owned") from exc
+        self.legacy_locks = ExitStack()
+        if self.live:
+            try:
+                from .live import preflight
+                workspace = Path(portal.packet['workspace'])
+                for name in ('batch.lock','worker.lock'):
+                    handle = self.legacy_locks.enter_context((workspace/'.yapply/execution'/name).open('a'))
+                    fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                preflight(workspace,self.app)
+            except BaseException:
+                self.legacy_locks.close()
+                self.lock.close()
+                raise
         self.state = State(self.root)
         self.state.recover()
         self.portal, self.headless = portal, headless
@@ -132,82 +149,130 @@ class Service:
         self.browser = BrowserProcess(self.root, self.portal, self.lock.fileno(), self.headless)
 
     def action(self, operation, timeout=10, **args):
-        remaining = self.state.reserve(APP, self.generation, self.elapsed(), operation)
+        remaining = self.state.reserve(self.app, self.generation, self.elapsed(), operation)
         return self.browser.call(operation, timeout=min(timeout, remaining), **args)
 
     def prepare(self):
         with self.mutex:
             if self.browser:
                 raise ExecutionError("session_already_open")
-            self.generation = self.state.start(APP)
+            self.generation = self.state.start(self.app)
             self.started = time.monotonic()
             try:
                 self.spawn()
-                self.action("open")
-                packet = self.state.packet(APP)
-                for key, label in (("name", "Full name"), ("email", "Email"), ("relocate", "Willing to relocate")):
-                    self.action("set", label=label, kind="select" if key == "relocate" else "text", value=packet["answers"][key]["value"])
-                self.action("set", label="Resume", kind="file", value=packet["document"]["path"])
-                self.action("advance", timeout=45)
+                self.action("open", timeout=25 if self.live else 10)
+                packet = self.state.packet(self.app)
+                if self.live:
+                    self.fill_live()
+                    self.capture_demographics()
+                else:
+                    for key, label in (("name", "Full name"), ("email", "Email"), ("relocate", "Willing to relocate")):
+                        self.action("set", label=label, kind="select" if key == "relocate" else "text", value=packet["answers"][key]["value"])
+                    self.action("set", label="Resume", kind="file", value=packet["document"]["path"])
+                    self.action("advance", timeout=45)
                 observation = self.verify(require_checked=False)
                 self.action("snapshot", path=str(self.root / "review.png"))
                 self.hold_timer = threading.Timer(600, self.stop)
                 self.hold_timer.daemon = True
                 self.hold_timer.start()
                 return observation
+            except ExecutionError as exc:
+                if self.live and self.browser and not self.browser.closed:
+                    self.blocked = str(exc)
+                    self.state.pause(self.app, True)
+                    self.hold_timer = threading.Timer(600, self.stop)
+                    self.hold_timer.daemon = True
+                    self.hold_timer.start()
+                else:
+                    self.stop()
+                raise
             except BaseException:
                 self.stop()
                 raise
 
+    def fill_live(self):
+        """Reapply the pinned packet after autofill or a pre-submit handoff."""
+        packet = self.state.packet(self.app)
+        for key, answer in packet['answers'].items():
+            if not answer.get('demographic'):
+                self.action('set', key=key, answer=answer)
+        for key, document in packet['documents'].items():
+            self.action('upload', key=key, document=document, timeout=20)
+
+    def capture_demographics(self):
+        observation = self.action('inspect_review')
+        if observation['unknown_controls']:
+            raise ExecutionError('unmapped_controls_see_review_observation')
+        if observation['missing_demographics']:
+            raise ExecutionError('demographic_user_takeover_required')
+        if observation.get('invalid_controls'):
+            raise ExecutionError('form_validation_errors_see_review_observation')
+        packet = self.state.capture_demographics(self.app,self.generation,observation['demographics'])
+        self.portal.packet = packet
+        self.action('update_packet',packet=packet)
+        return packet
+
     def verify(self, require_checked=True):
-        packet = self.state.packet(APP)
+        packet = self.state.packet(self.app)
         observation = self.action("inspect_review")
+        if self.live:
+            expected = {k: (v['value'] if v['value'] is not None else ([] if v['kind']=='multiselect' else '')) for k,v in packet['answers'].items()}
+            if (observation['unknown_controls'] or observation['missing_demographics'] or observation.get('invalid_controls')
+                    or observation['answers'] != expected
+                    or any(observation['documents'].get(k,{}).get('sha256')!=v['sha256'] for k,v in packet['documents'].items())):
+                raise ExecutionError('review_does_not_match_packet')
+            self.state.verified(self.app,self.generation,observation)
+            return observation
         if (observation["answers"] != {k: v["value"] for k, v in packet["answers"].items()}
                 or observation["document_sha256"] != packet["document"]["sha256"]
                 or observation["filename"] != "Uploaded: " + Path(packet["document"]["path"]).name
                 or observation["declaration"] != packet["declaration"]
                 or (require_checked and not observation["checked"])):
             raise ExecutionError("review_does_not_match_packet")
-        self.state.verified(APP, self.generation, observation)
+        self.state.verified(self.app, self.generation, observation)
         return observation
 
     def submit(self, fault=None):
         with self.mutex:
             if not self.browser or not self.generation:
                 raise ExecutionError("prepare_application_first")
-            if self.state.status(APP)["attempt"]:
+            if self.state.status(self.app)["attempt"]:
                 raise ExecutionError("attempt_already_recorded_never_reclick")
-            approval = self.state.status(APP)["approval"]
+            approval = self.state.status(self.app)["approval"]
             if not approval or approval["expires_at"] <= time.time():
                 raise ExecutionError("approval_required")
-            packet = self.state.packet(APP)
-            self.action("set", label=packet["declaration"], kind="checkbox", value=True)
+            packet = self.state.packet(self.app)
+            if not self.live:
+                self.action("set", label=packet["declaration"], kind="checkbox", value=True)
             self.verify()
-            attempt = self.state.intent(APP, self.generation, self.elapsed())
+            attempt = self.state.intent(self.app, self.generation, self.elapsed())
             if fault == "before_click":
                 self.browser.kill()
                 self.stop()
                 return {"state": "outcome_uncertain", "attempt_id": attempt}
-            self.state.dispatch_allowed(APP, self.generation, self.elapsed())
+            self.state.dispatch_allowed(self.app, self.generation, self.elapsed())
             try:
                 result = self.browser.call("submit", attempt_id=attempt, timeout=10)
                 if result.get("receipt"):
                     self.record_confirmation(result["receipt"])
-                return self.state.status(APP)
+                return self.state.status(self.app)
             except ExecutionError:
-                return self.state.status(APP)  # Intent already durable: no repeat click.
+                return self.state.status(self.app)  # Intent already durable: no repeat click.
 
     def record_confirmation(self, receipt):
-        packet = self.state.packet(APP)
-        if (receipt.get("answers") != {k: v["value"] for k, v in packet["answers"].items()}
+        packet = self.state.packet(self.app)
+        if self.live:
+            from .adapters.greenhouse_packet import validate_receipt
+            validate_receipt(packet,receipt,self.root)
+        elif (receipt.get("answers") != {k: v["value"] for k, v in packet["answers"].items()}
                 or receipt.get("document_sha256") != packet["document"]["sha256"]):
             raise ExecutionError("receipt_payload_mismatch")
-        self.state.confirm(APP, receipt)
+        self.state.confirm(self.app, receipt)
         try:
             self.state.project()
         except (OSError, ExecutionError):
             with self.state.transaction() as db:
-                self.state.event(db, APP, "tracker_projection_pending")
+                self.state.event(db, self.app, "tracker_projection_pending")
         if self.browser and not self.browser.closed:
             try:
                 self.browser.call("snapshot", path=str(self.root / "confirmation.png"), timeout=10)
@@ -216,13 +281,13 @@ class Service:
 
     def reconcile(self):
         with self.mutex:
-            status = self.state.status(APP)
+            status = self.state.status(self.app)
             if not status["attempt"]:
                 raise ExecutionError("no_submission_attempt")
             if status["state"] == "submitted":
                 self.state.project()
-                return self.state.status(APP)
-            self.state.reserve_reconciliation(APP)
+                return self.state.status(self.app)
+            self.state.reserve_reconciliation(self.app)
             if not self.browser or self.browser.closed or self.browser.process.poll() is not None:
                 if self.browser:
                     self.browser.close()
@@ -231,10 +296,10 @@ class Service:
             result = self.browser.call("reconcile", timeout=10)
             if result.get("receipt"):
                 self.record_confirmation(result["receipt"])
-            return self.state.status(APP)
+            return self.state.status(self.app)
 
     def takeover(self):
-        self.state.pause(APP, True)
+        self.state.pause(self.app, True)
         # Any action already dispatched can finish; caller gets a suspended session afterward.
         with self.mutex:
             return {"state": "user_control", "headless": self.headless}
@@ -243,13 +308,20 @@ class Service:
         with self.mutex:
             if not self.browser:
                 raise ExecutionError("session_expired_prepare_again")
-            if self.state.status(APP)["attempt"]:
+            if self.state.status(self.app)["attempt"]:
                 raise ExecutionError("reconcile_before_resume")
-            self.state.pause(APP, False)
+            self.state.pause(self.app, False)
             try:
-                return self.verify(require_checked=False)
+                if self.live:
+                    self.fill_live()
+                    self.capture_demographics()
+                    self.blocked = None
+                observation = self.verify(require_checked=False)
+                if self.live:
+                    self.action('snapshot', path=str(self.root / 'review.png'))
+                return observation
             except BaseException:
-                self.state.pause(APP, True)
+                self.state.pause(self.app, True)
                 raise
 
     def stop(self):
@@ -265,14 +337,14 @@ class Service:
                 self.browser.close()
                 self.browser = None
             if self.generation:
-                self.state.stop(APP, self.generation, self.elapsed())
+                self.state.stop(self.app, self.generation, self.elapsed())
                 self.generation = None
                 self.started = None
 
     def receipt_summary(self):
-        status = self.state.status(APP)
-        summary = {"environment": "synthetic", "state": status["state"], "packet_hash": status["hash"],
-                   "server_submission_count": self.portal.count(), "browser_operations": status["operations"],
+        status = self.state.status(self.app)
+        summary = {"environment": "live" if self.live else "synthetic", "state": status["state"], "packet_hash": status["hash"],
+                   "server_submission_count": None if self.live else self.portal.count(), "browser_operations": status["operations"],
                    "automated_seconds": round(status["seconds"] + self.elapsed(), 3), "model_calls": 0,
                    "tracker_synchronized": status["tracker_synchronized"],
                    "attempt": status["attempt"], "approval": status["approval"]}
@@ -281,4 +353,5 @@ class Service:
 
     def close(self):
         self.stop()
+        self.legacy_locks.close()
         self.lock.close()

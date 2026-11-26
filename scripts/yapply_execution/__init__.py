@@ -1,3 +1,3 @@
-"""Owned application execution. V2 currently enables synthetic portals only."""
+"""Sequential host-browser execution, scoped answers and pinned application packets."""
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"

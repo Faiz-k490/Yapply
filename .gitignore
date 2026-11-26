@@ -5,6 +5,8 @@ __pycache__/
 tmp/
 output/
 dist/
+node_modules/
+.venv-runner/
 
 # Never commit a Yapply user's private workspace into this plugin repository.
 .yapply/

@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Workday DIV-form regression</title>
+<style>body{font:16px system-ui;max-width:700px;margin:40px auto}label,input,textarea{display:block;margin:10px 0}textarea{width:90%;height:100px}.select__multi-value__label{display:inline-block;padding:6px;background:#eee}</style>
+<h2>Fictional software internship</h2>
+<form hidden><input value="Hidden decoy"></form>
+<main><div data-automation-id="applyFlowPage">
+<ol data-automation-id="progressBar"><li data-automation-id="progressBarActiveStep">My Information</li></ol>
+<h3>My Information</h3><div data-automation-id="applyFlowMyInfoPage">
+<label for="name">Full Name</label><input id="name" value="Fixture Candidate" required>
+<label for="project">Project response</label><textarea id="project" required>Old fixture answer</textarea>
+<div role="group" aria-labelledby="citizenship-label"><span id="citizenship-label">Citizenship</span>
+<div class="select__value-container"><span class="select__multi-value__label">Pakistan</span><input id="citizenship" role="combobox" aria-label="Country of citizenship" value=""></div></div>
+<div id="credentials"><label for="password">Password</label><input id="password" type="password" value="fixture-only-secret">
+<label for="empty-password">Verify New Password</label><input id="empty-password" type="password"></div>
+<button data-automation-id="pageFooterNextButton">Next</button>
+</div></div></main>
+<script>
+if(new URLSearchParams(location.search).get('case')==='essay')document.getElementById('credentials').hidden=true;
+const control=document.getElementById('project');let edited=false;
+control.addEventListener('input',()=>{edited=true;});control.addEventListener('blur',()=>{if(edited)document.getElementById('committed').textContent=control.value;});
+</script><output id="committed"></output></html>

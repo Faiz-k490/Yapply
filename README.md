@@ -61,9 +61,11 @@ $yapply:try-yapply
 
 **You need** Python 3.9 or newer (the one built into macOS works) and, for PDFs, the ReportLab package. If ReportLab is missing, the agent asks before installing it.
 
+Application execution uses the current Codex browser and a [sequential run ledger](docs/current-chat-pilot.md). The shipped bundle excludes the older worker, Dot connector and V2 execution experiments. Those sources remain in the checkout for reference.
+
 ## What you can ask for
 
-Talk to your agent normally. Yapply's five skills pick up the request.
+Talk to your agent normally. Yapply's six skills pick up the request.
 
 | You say | Skill | What happens |
 | :-- | :-- | :-- |
@@ -72,8 +74,11 @@ Talk to your agent normally. Yapply's five skills pick up the request.
 | "Find backend internships in NYC that sponsor visas" | `find-jobs` | Checks live postings, separates hard requirements from nice-to-haves, and ranks roles against your preferences. |
 | "Tailor my résumé for this posting" | `prepare-application` | Drafts a résumé where every line cites your facts, validates it, renders a PDF, and walks you through each claim and its source. |
 | "I applied to Acme" or "What's my pipeline?" | `track-applications` | Updates or summarizes your applications across 8 stages, from `saved` to `offer`. |
+| "Fill this prepared application" | `fill-application` | Resumes prepared forms through a designated browser agent, with verified identity, scoped answers, page checkpoints and submission receipts. |
 
-Yapply never submits an application or sends a message for you. It prepares the materials; you choose what to send.
+Yapply prepares materials and executes authorized applications one at a time through supported Codex browser controls. The ledger pins both documents, reuses scoped answers, checks duplicate identities, preserves pauses, and records an attempt before one submit click. Only an observed confirmation becomes applied. Built PDFs still need current posting, eligibility and tailoring review.
+
+The current executor has local fixture coverage. A live ten-application acceptance run and a second host adapter are separate follow-ups, not claims established by synthetic tests. See [the run protocol](docs/current-chat-pilot.md).
 
 ## See it
 
@@ -126,7 +131,7 @@ Every figure in this table is checked against the code by the test suite, so the
 | --: | :-- |
 | **0** | provider API keys needed |
 | **0** | network requests the CLI makes on its own |
-| **5** | agent skills |
+| **6** | agent skills |
 | **2** | hosts: Claude Code and Codex |
 | **8** | application stages tracked |
 | **9/9** | demo résumé lines traced to one of 4 verified facts |
@@ -134,12 +139,12 @@ Every figure in this table is checked against the code by the test suite, so the
 | **6** | allow-listed telemetry events |
 | **Off** | telemetry, until you opt in |
 
-Installed, Yapply adds about 400 tokens to each session, and a skill loads its full instructions only when you use it. The full demo, from an empty folder to a rendered PDF, takes about 0.2 seconds on an Apple Silicon Mac. The test suite runs on Python 3.9 through 3.14.
+The dependency and network counts above describe the core CLI; application execution adds traffic through the host browser to the selected site. Skills load their full instructions only when used. The full résumé demo, from an empty folder to a rendered PDF, takes about 0.2 seconds on an Apple Silicon Mac. The test suite runs on Python 3.9 through 3.14.
 
 ## Privacy, plainly
 
-- **Your files stay in your folder.** Everything lives in `.yapply/` inside the directory you choose, and a generated `.gitignore` keeps it out of git.
-- **There is no Yapply server.** The only thing that reads your files is the AI agent you already use, under that provider's terms.
+- **Your files live in your folder.** Everything lives in `.yapply/` inside the directory you choose, and a generated `.gitignore` keeps it out of git. When you execute an application, authorized answers and files are shared with the selected site.
+- **There is no Yapply server.** Your agent reads local files under its provider's terms. During application execution, the selected site receives the answers and attachments you authorize.
 - **Telemetry is off unless you turn it on.** Even then, events go only to an HTTPS address you choose and are limited to an allow-list of counts and status changes: no names, companies, job titles, URLs, file paths, or résumé text. You can preview the queue with `yapply telemetry preview`, and `DO_NOT_TRACK=1` overrides everything.
 
 The full contract is in the [Privacy policy](https://github.com/Faiz-k490/Yapply/blob/main/PRIVACY.md) and [docs/telemetry-contract.md](docs/telemetry-contract.md).

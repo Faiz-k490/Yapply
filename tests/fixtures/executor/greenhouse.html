@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Yapply local executor fixture — greenhouse</title>
+<style>body{font:16px system-ui;background:#f5f7fa;color:#142332;max-width:720px;margin:35px auto;padding:20px}label{display:block;margin-top:15px}input,select{display:block;padding:8px;margin:4px 0;width:90%;box-sizing:border-box}input[type=checkbox],input[type=radio]{display:inline;width:auto}button{padding:10px 25px;margin-top:18px}#result{background:#d9efdf;padding:12px;margin-top:18px}</style>
+<h1>Synthetic greenhouse application</h1><p>Local test only. Fictional candidate; no employer receives data.</p>
+<form id="form"><label for="name">Full Name</label><input id="name" required value="Wrong Autofill Name">
+<label for="email">Email</label><input id="email" type="email" required value="wrong@example.test">
+<label for="country">Country</label><select id="country" required><option value="">Choose</option><option value="US">United States</option></select>
+<label for="resume">Resume</label><input id="resume" type="file" accept=".pdf" required>
+<label for="letter">Cover Letter</label><input id="letter" type="file" accept=".pdf">
+<fieldset><legend>Will you require sponsorship in the future?</legend><label><input id="sponsor-yes" type="radio" name="sponsor" value="Yes">Yes</label><label><input id="sponsor-no" type="radio" name="sponsor" value="No" checked>No</label></fieldset>
+<button type="submit">Submit fictional application</button></form><div id="result" aria-live="assertive">Fixture ready</div>
+<script>
+document.getElementById('form').addEventListener('submit',async e=>{e.preventDefault();const r=await fetch('/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:'greenhouse',name:document.getElementById('name').value,email:document.getElementById('email').value,resume:document.getElementById('resume').files[0]?.name,letter:document.getElementById('letter').files[0]?.name})});const d=await r.json();document.getElementById('result').textContent=d.confirmed?'Application submitted — synthetic receipt '+d.receipt:'Not submitted';});</script></html>

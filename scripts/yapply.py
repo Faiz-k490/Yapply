@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 
-PLUGIN_VERSION = "0.2.0"
+PLUGIN_VERSION = "0.4.3"
 SCHEMA_VERSION = 1
 WORKSPACE_DIR = ".yapply"
 STATUSES = (
@@ -177,6 +177,13 @@ def is_nonempty_string(value: Any) -> bool:
 def validate_string_list(value: Any, label: str, errors: list[str]) -> None:
     if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
         errors.append(f"{label} must be an array of strings")
+
+
+def profile_facts(profile: Any) -> list[Any]:
+    """Return the profile's facts, or [] when the profile has no usable facts array."""
+    if isinstance(profile, dict) and isinstance(profile.get("facts"), list):
+        return profile["facts"]
+    return []
 
 
 def validate_profile_data(data: Any) -> list[str]:
@@ -501,10 +508,10 @@ def validate_application(root: Path, slug: str) -> tuple[list[str], int]:
     profile = read_json(base / "profile.json")
     profile_errors = validate_profile_data(profile)
     known_facts = {
-        fact.get("id")
-        for fact in profile.get("facts", [])
+        fact["id"]
+        for fact in profile_facts(profile)
         if isinstance(fact, dict) and isinstance(fact.get("id"), str)
-    } if isinstance(profile, dict) else set()
+    }
     app_dir = base / "applications" / slug
     if not app_dir.is_dir():
         raise YapplyError(f"Unknown application: {slug}")
@@ -1108,7 +1115,7 @@ def run(args: argparse.Namespace) -> int:
         base = require_workspace(root)
         profile = read_json(base / "profile.json")
         errors = validate_profile_data(profile)
-        fact_count = len(profile.get("facts", [])) if isinstance(profile, dict) and isinstance(profile.get("facts"), list) else 0
+        fact_count = len(profile_facts(profile))
         record_event(
             root,
             "profile_validated",

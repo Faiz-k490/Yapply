@@ -1,6 +1,6 @@
 # Contributing to Yapply
 
-Thanks for helping. Yapply is small on purpose: a Python standard-library CLI, five Markdown skills, and two plugin manifests.
+Thanks for helping. Yapply has a Python standard-library core CLI, six Markdown skills, two plugin manifests, and one sequential Codex executor. See [the active protocol and test gates](docs/current-chat-pilot.md). Older execution experiments remain preserved in source but are excluded from the release allowlist.
 
 ## Set up
 

@@ -136,6 +136,32 @@ class YapplyTests(unittest.TestCase):
         errors, _ = yapply.validate_application(self.root, "example-role")
         self.assertTrue(any("unknown fact ID fact-invented" in error for error in errors))
 
+    def test_malformed_profile_facts_are_reported_not_raised(self) -> None:
+        self.write_valid_profile()
+        self.write_valid_application()
+        profile_path = self.base / "profile.json"
+        profile = yapply.read_json(profile_path)
+        for facts in (None, 0, False, "fact-project-one"):
+            with self.subTest(facts=facts):
+                profile["facts"] = facts
+                yapply.write_json(profile_path, profile)
+                errors, _ = yapply.validate_application(self.root, "example-role")
+                self.assertIn("profile: facts must be an array", errors)
+                # With no usable facts, every resume line loses its source.
+                self.assertTrue(any("unknown fact ID" in error for error in errors))
+
+        profile["facts"] = None
+        yapply.write_json(profile_path, profile)
+        completed = subprocess.run(
+            [sys.executable, str(SCRIPT), "--root", str(self.root), "validate-application", "example-role"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertNotIn("Traceback", completed.stderr)
+        self.assertIn("facts must be an array", completed.stdout + completed.stderr)
+
     @unittest.skipUnless(importlib.util.find_spec("reportlab"), "ReportLab is not installed")
     def test_render_valid_application_to_pdf(self) -> None:
         self.write_valid_profile()
@@ -211,6 +237,16 @@ class YapplyTests(unittest.TestCase):
         self.assertTrue((destination / ".claude-plugin" / "plugin.json").is_file())
         self.assertTrue((destination / ".yapply-plugin-bundle").is_file())
         self.assertTrue((destination / "scripts" / "yapply.py").is_file())
+        self.assertTrue((destination / "scripts/application_supervisor.py").is_file())
+        self.assertTrue((destination / "scripts/host_browser_helpers.mjs").is_file())
+        self.assertTrue((destination / "scripts/yapply_execution/routines/page.mjs").is_file())
+        for retired in ("application_worker.py", "batch_queue.py", "dot_connector.py", "execution_service.py"):
+            self.assertFalse((destination / "scripts" / retired).exists())
+        self.assertFalse((destination / "scripts/yapply_execution/state.py").exists())
+        self.assertFalse((destination / "requirements-worker.txt").exists())
+        help_result = subprocess.run([sys.executable, str(destination / "scripts/application_supervisor.py"), "--help"], capture_output=True, text=True)
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+
         for excluded in (".git", ".yapply", "tests", "tmp", "output", "__pycache__"):
             self.assertFalse((destination / excluded).exists(), excluded)
 
@@ -248,6 +284,29 @@ class YapplyTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 2)
         self.assertTrue(sentinel.is_file())
+
+    def test_plugin_builder_force_replaces_output_link_not_its_target(self) -> None:
+        installed = self.root / "installed" / "yapply"
+        build = [sys.executable, str(BUILD_SCRIPT), "--output", str(installed)]
+        self.assertEqual(subprocess.run(build, check=False, capture_output=True).returncode, 0)
+        sentinel = installed / "keep-me.txt"
+        sentinel.write_text("safe", encoding="utf-8")
+        link = self.root / "dist" / "yapply"
+        link.parent.mkdir()
+        try:
+            link.symlink_to(installed, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"cannot create directory symlinks here: {exc}")
+        completed = subprocess.run(
+            [sys.executable, str(BUILD_SCRIPT), "--output", str(link), "--force"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertTrue(sentinel.is_file())
+        self.assertFalse(link.is_symlink())
+        self.assertTrue((link / ".yapply-plugin-bundle").is_file())
 
     def test_demo_without_reportlab_creates_nothing(self) -> None:
         demo_root = self.root / "no-reportlab"

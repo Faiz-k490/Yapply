@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Yapply controlled-input regression</title>
+<style>body{font:16px system-ui;max-width:700px;margin:40px auto}label,input,textarea,button{display:block;margin:12px 0}textarea{width:90%;height:90px}</style>
+<h1>Synthetic controlled application</h1><p>Local fictional data only. Values commit on input and blur.</p>
+<div hidden><iframe title="recaptcha challenge expires in two minutes" src="about:blank"></iframe><button>Submit fictional application</button></div>
+<div id="form"><label for="name">Full Name</label><input id="name" value="Wrong Autofill Name" required>
+<label for="email">Email</label><input id="email" type="email" value="wrong@example.test" required>
+<label for="why">Why this role?</label><textarea id="why" required>Wrong generic response</textarea>
+<button id="submit">Submit fictional application</button></div><div role="alert" id="result">Fixture ready</div>
+<script>
+const committed={};
+for(const id of ['name','email','why']){const el=document.getElementById(id);let edited=false;
+el.addEventListener('input',()=>{edited=true;});el.addEventListener('blur',()=>{if(edited)committed[id]=el.value;});}
+document.getElementById('submit').addEventListener('click',()=>{
+const missing=['name','email','why'].filter(id=>!committed[id]);
+document.getElementById('result').textContent=missing.length?'Your form needs corrections. Missing entry for required field: '+missing.join(', '):'Your application was successfully submitted. Synthetic local confirmation only.';
+});
+</script></html>

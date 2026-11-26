@@ -1,6 +1,6 @@
 # V2 execution service
 
-The first architecture increment implements an owned browser session and a complete synthetic application cycle. It uses a real local HTTP portal, an uploaded fictional PDF, explicit packet approval, a server-side receipt, and a separate tracker projection. It does not connect to real employers or modify the career workspace.
+The first architecture increment implements an owned browser session and a complete synthetic application cycle. It uses a real local HTTP portal, an uploaded fictional PDF, explicit packet approval, a server-side receipt, and a separate tracker projection. Synthetic commands remain isolated from the career workspace. The new Greenhouse adapter is opt-in through the `live` commands below; its real employer acceptance test is still pending.
 
 ## Run a complete demonstration
 
@@ -25,7 +25,7 @@ Open the printed local review URL. The service launches visible Chrome when you 
 
 **Take over browser** suspends automation. **Return control** reinspects the form. **Stop browser** kills owned execution without discarding a submission intent. **Reconcile outcome** inspects the portal's receipt and never resubmits. Use Ctrl-C in the terminal to close the service. The browser has a ten-minute hold limit.
 
-The review endpoint binds only to loopback. Mutations require the bearer credential, matching Origin and Host, and JSON content. The credential is removed from the visible page URL after loading. Keep the original printed link to reopen the page. The model does not possess an approval endpoint in this prototype.
+The review endpoint binds only to loopback. Mutations require the bearer credential, matching Origin and Host, and JSON content. The credential is removed from the visible page URL after loading. Keep the original printed link to reopen the page. The user must operate the approval control. An assistant must never call it on the user’s behalf.
 
 ## Fault demonstrations
 
@@ -81,8 +81,29 @@ claude plugin validate . --strict
 
 The browser suite exercises actual local Chrome and HTTP traffic. It covers normal and interrupted submissions, duplicate-submit rejection, session retention, takeover, and parent-process death. State and HTTP tests cover expired/revoked approval, changed documents, mismatched receipts, budget persistence, tampered evidence, tracker-only repair, and origin/authentication checks.
 
+## Live Greenhouse pilot
+
+```bash
+python3 scripts/execution_service.py --root ~/Career/internship-grind live inspect <slug>
+python3 scripts/execution_service.py --root ~/Career/internship-grind live serve <slug>
+```
+
+Public GET-only intake runs before Chrome. It resolves the board and job ID, fetches questions, pins the tailored PDFs and source files by SHA-256, and lists missing facts together. Saved answers retain their application/employer/global scope; option labels must match exactly. A shared deterministic resolver recognizes enumerated graduation, degree-start and US relocation questions. It maps verified month/year facts to exact displayed date ranges and preserves source hashes plus a replayable transformation in the packet. An explicit application answer can override a general preference; otherwise conflicting applicable answers stay unresolved. Unrecognized wording, seasonal date ranges and unfamiliar location options remain in the consolidated missing-input list. No inference backend or model call is required. Unsupported questions block preparation instead of being guessed. `inspect` fills and saves a review snapshot without submitting, then closes Chrome. Use `serve` for a retained browser and user handoff. Live state lives under `.yapply/execution/v2-live`, separate from synthetic state.
+
+The review page opens headed Chrome with its own persistent profile. Install Simplify and sign in in that profile once, and allow its autofill to finish. Use **Take over browser** when needed, then **Return control**. Returning control reapplies every non-demographic packet value and upload, reads each back, and captures demographics from the form. Required blank demographics, unknown fields, CAPTCHA, security codes, or an already-applied banner block approval. Additional observed fields are saved for the next intake; they are not silently omitted. Review every answer/source, document hash, demographic value and blank before approving as `local-user`. A packet change clears approval.
+
+The service records intent before one Submit click and never retries it. The first live network log records request method, host and path without bodies, cookies or query strings. Greenhouse transport is not rewritten: exactly-once network delivery is not yet established. Reconciliation observes the retained page only; a guessed confirmation URL is never evidence. Confirmation requires the expected job confirmation path and “Thank you for applying” heading, plus hashed text and screenshot evidence. Only then does the outbox update both trackers, with backups and conflict checks. A closed posting or already-applied banner parks the run without asserting a new submission.
+
+The live browser fixture uses local HTML with Greenhouse-shaped URLs; it tests searchable selects, file uploads, demographics, confirmation and a closed-page query. Run it with:
+
+```bash
+YAPPLY_V2_BROWSER_TESTS=1 python3 -m unittest discover -s tests -p test_greenhouse.py -v
+```
+
+This is an initial adapter, not proof of a real submission. The selected employer’s current education controls, Simplify behavior, allowed network hosts, and final receipt still need the authorized live pilot. Missing semantic fact mappings remain visible in intake. CAPTCHA/security codes require the user. A lost live browser after intent remains uncertain unless existing evidence can confirm the outcome.
+
 ## Remaining architecture work
 
-This is the synthetic vertical slice, not a production batch executor. Real ATS adapters, normalized global facts and consolidated intake, model interpretation, migration of the 34 applications, automatic batch selection, legacy tracker projection, and employer confirmation acceptance tests are not implemented here. The existing live workflow stays paused and unmodified.
+This is a single-application pilot, not a production batch executor. Broad fact normalization, model interpretation, other ATS adapters, batch migration/selection, transport hardening, and a real employer acceptance test remain outstanding. Legacy execution stays paused.
 
 The next gate is one supported real application: inspect its current form, resolve its actual missing facts, implement and test its minimal adapter, and present its complete packet for user approval. No synthetic approval, source, or fact can migrate into that packet.

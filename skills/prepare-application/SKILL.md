@@ -7,6 +7,17 @@ description: Prepare a tailored, truthful job application from a selected postin
 
 Create tailored material while maintaining a machine-checkable link to the user's verified source facts.
 
+If this workspace already has built résumé/cover-letter pairs and
+`pipeline/handbuild/make.py`, inspect and reuse those documents and their existing
+fact-cited plans first. Use that established renderer for necessary repairs instead
+of rebuilding the backlog with a different layout. Check the exact requisition,
+posting and profile versions; review direct support for claims and visually inspect
+both PDFs. A generic master résumé or a copied summary with a new company name is
+not adequate tailoring. For the sequential executor, seal the reviewed packet as
+described in [the run protocol](../../docs/current-chat-pilot.md); existing user submission authorization
+does not require a new per-packet approval. Preparation itself never resumes a
+paused application run.
+
 ## Workflow
 
 1. Resolve the plugin root from this skill's installed `SKILL.md` path. Use `python3 <plugin-root>/scripts/yapply.py --root <workspace> ...` for all Yapply CLI calls.

@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "yapply",
   "displayName": "Yapply",
-  "version": "0.2.0",
+  "version": "0.4.3",
   "description": "A local-first, agent-native workflow for finding jobs, preparing grounded applications, and tracking outcomes.",
   "author": {
     "name": "Yapply",

@@ -1,0 +1,3 @@
+# Optional capability experiment only. Do not install into the core plugin.
+# https://pypi.org/project/browser-harness/0.1.13/
+browser-harness==0.1.13

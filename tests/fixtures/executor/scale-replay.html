@@ -1,0 +1,54 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Local Scale field replay</title>
+<style>body{font:16px system-ui;max-width:900px;margin:32px auto}label{display:block;margin-top:16px}input,button{padding:8px}button[role=option]{display:block}.select__single-value{display:inline-block;margin:8px}#review{white-space:pre-wrap}</style>
+<h1>Synthetic Scale field replay</h1><p>Local fictional data only. Captured labels and control types, with synthetic dropdown choices.</p>
+<form id="form" novalidate><div id="fields"></div><button id="review-button" type="button">Review fictional application</button>
+<button id="submit" type="button" disabled>Submit fictional application</button></form>
+<pre id="review"></pre><p role="status" id="result">Loading fixture</p>
+<script>
+// These values are intentionally fictional. No account or employer endpoint.
+const expected={'#first_name':'Alex','#last_name':'Example','#email':'alex@example.test',
+ '#country':'United States','#phone':'2055550123','#candidate-location':'Example City',
+ '#school--0':'Example University','#degree--0':'Bachelor of Science','#discipline--0':'Computer Science',
+ '#start-year--0':'2025','#end-year--0':'2028','#question_9090578005':'Yes','#question_9090579005':'Yes'};
+const committed={},fields=document.getElementById('fields');let schema;
+fetch('/scale-ai-fields.json').then(r=>r.json()).then(data=>{
+ schema=data.fields;
+ for(const f of schema){
+  const row=document.createElement('div'),label=document.createElement('label');label.textContent=f.label;label.htmlFor=f.selector.slice(1);row.append(label);
+  if(f.type==='combobox'){
+   const container=document.createElement('div');container.className='select__value-container';
+   const selected=document.createElement('span');selected.className='select__single-value';
+   const control=document.createElement('input');control.id=f.selector.slice(1);control.setAttribute('role','combobox');
+   control.setAttribute('aria-label',f.label);control.setAttribute('aria-required',String(f.required));control.autocomplete='off';
+   const list=document.createElement('div');list.hidden=true;list.setAttribute('role','listbox');
+   control.addEventListener('click',()=>{list.hidden=false;control.setAttribute('aria-expanded','true');});
+   const choices=expected[f.selector]?[expected[f.selector],'Different fictional option']:['Prefer not to answer'];
+   for(const choice of choices){const b=document.createElement('button');b.type='button';b.setAttribute('role','option');b.textContent=choice;
+    b.addEventListener('click',()=>{selected.textContent=choice;control.value=choice;committed[f.selector]=choice;list.hidden=true;control.setAttribute('aria-expanded','false');});list.append(b);}
+   container.append(selected,control,list);row.append(container);
+  }else{
+   const control=document.createElement('input');control.id=f.selector.slice(1);control.type=f.type;control.required=f.required;control.setAttribute('aria-label',f.label);
+   if(f.type!=='file'){let edited=false;control.addEventListener('input',()=>{edited=true;});control.addEventListener('blur',()=>{if(edited)committed[f.selector]=control.value;});}
+   row.append(control);
+  }
+  fields.append(row);
+ }
+ document.getElementById('result').textContent='Fixture ready';
+});
+document.getElementById('review-button').addEventListener('click',()=>{
+ const missing=Object.entries(expected).filter(([k,v])=>committed[k]!==v).map(([k])=>k);
+ const filenames=['resume','cover_letter'].flatMap(id=>Array.from(document.getElementById(id).files).map(f=>f.name));
+ if(missing.length||filenames.join()!=='synthetic-resume.pdf,synthetic-cover-letter.pdf'){
+  document.getElementById('result').textContent='Your form needs corrections. Missing entry for required field: '+missing.join(', ')+(!filenames.length?' Resume':'');return;}
+ document.getElementById('review').textContent='Reviewed fictional values and files\n'+JSON.stringify({values:committed,filenames},null,2);
+ document.getElementById('submit').disabled=false;
+});
+document.getElementById('submit').addEventListener('click',async()=>{
+ const payload={id:'scale-local-replay',values:committed,filenames:['resume','cover_letter'].flatMap(id=>Array.from(document.getElementById(id).files).map(f=>f.name))};
+ const response=await fetch('/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+ if(!response.ok){document.getElementById('result').textContent='Fixture rejected duplicate or invalid request';return;}
+ const result=await response.json();
+ document.getElementById('result').textContent='Your application was successfully submitted. Synthetic server receipt '+result.receipt;
+ document.getElementById('submit').disabled=true;
+});
+</script></html>

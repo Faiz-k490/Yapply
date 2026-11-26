@@ -30,15 +30,21 @@ Users can inspect the exact queue with `yapply telemetry preview`, clear it with
 
 ## Network behavior
 
-The core workflow makes no provider API calls. `yapply telemetry flush` is the only CLI command that sends data, and it only sends previously previewable allow-listed events to the configured HTTPS endpoint.
+The core workflow makes no provider API calls. In the core `yapply` CLI, `telemetry flush` is the only command that sends data, and it only sends previously previewable allow-listed events to the configured HTTPS endpoint.
+
+The active executor uses the host's existing browser session. Authorized answers and documents may reach the selected employer before final submission. The local ledger, scoped answer bank, source hashes, page evidence and receipts live in the private workspace under `.yapply/execution`. This storage is plaintext, not a credential vault: passwords and one-time codes must never be saved there. Browser credentials stay in the host's supported sign-in flow.
+
+The SQLite ledger is authoritative; JSON state and tracker files are repairable projections. Pausing stops future authorized action groups and click consumption but cannot cancel a browser action already in flight. Older experimental connectors and their source files are not distributed in the active plugin bundle.
 
 ## Who reads your files
 
-Yapply has no server. The AI agent you run it in, such as Claude Code or Codex, reads and writes the workspace to do what you ask, under that provider's own privacy terms. When you ask for job leads, the agent searches the web with its own tools, and the skills tell it to leave your identity and contact details out of searches.
+The optional execution workflow also keeps reusable answers (including values and source references), application page checkpoints, and checkpoint evidence history in that private execution database. This is plaintext local storage, not a credential vault. Do not store passwords or one-time codes there. Answer values are returned through resolved worker plans or scoped MCP application reads; ordinary answer-save receipts and workflow status omit them.
+
+The core workflow needs no server; the optional MCP connector runs a private local server. The AI agent you connect, such as Claude Code, Codex or a Dot, processes the permitted data under that provider's privacy terms. Job discovery excludes identity and contact details from searches.
 
 ## Retention
 
-Yapply keeps nothing off your computer. Workspace files stay until you delete them, and deleting the `.yapply` folder removes everything Yapply created. Queued telemetry events are removed from the queue once `yapply telemetry flush` sends them, or when you run `yapply telemetry clear`. How long a telemetry collector keeps events is up to whoever runs the endpoint you chose.
+Yapply operates no hosted storage. Workspace files stay until you delete them, and deleting the `.yapply` folder removes Yapply's local workspace, including worker browser storage. This does not delete information already shared with an employer or other website. Queued telemetry events are removed from the queue once `yapply telemetry flush` sends them, or when you run `yapply telemetry clear`. How long a telemetry collector keeps events is up to whoever runs the endpoint you chose.
 
 ## Contact
 
