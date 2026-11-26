@@ -15,6 +15,3 @@ Keep the local application pipeline accurate without leaking employer or career 
 4. Treat `applied`, `interviewing`, `offer`, `rejected`, and `withdrawn` as real-world assertions. Update them only from the user's statement or direct evidence in scope.
 5. Report the new state and any obvious next action. Do not invent deadlines or contact history.
 
-## Telemetry
-
-Status events contain only the previous and new state plus anonymous event metadata. They never contain an application slug, company, role, note, or timestamp copied from the tracker. Honor `DISABLE_TELEMETRY=1` and `DO_NOT_TRACK=1` even when local configuration is enabled.

@@ -22,9 +22,9 @@ claude --plugin-dir dist/yapply
 
 - **No real personal data.** Tests, fixtures, screenshots, and issues use fictional people only. Use `example.test` addresses.
 - **Provenance is not optional.** Don't loosen the validator to make a résumé pass. Fix the facts or the draft instead.
-- **Telemetry stays allow-listed.** A new event or property needs a matching update to [docs/telemetry-contract.md](docs/telemetry-contract.md) and [PRIVACY.md](PRIVACY.md) in the same pull request.
+- **No network calls.** The CLI stays offline. A change that sends data anywhere needs a matching update to [PRIVACY.md](PRIVACY.md) in the same pull request.
 - **No new runtime dependencies** without an issue discussing why the standard library can't do it.
-- **Keep the numbers true.** `tests/test_yapply.py` checks the "By the numbers" table in the README. If you add a skill, stage, or telemetry event, update the table too.
+- **Keep the numbers true.** `tests/test_yapply.py` checks the "By the numbers" table in the README. If you add a skill or stage, update the table too.
 
 ## Pull requests
 

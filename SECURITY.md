@@ -1,6 +1,6 @@
 # Security and privacy reports
 
-Yapply handles résumés and job-search history, so privacy bugs count as security bugs. Examples: career data reaching telemetry, files written outside the chosen workspace, or a path that escapes `.yapply/`.
+Yapply handles résumés and job-search history, so privacy bugs count as security bugs. Examples: career data leaving the machine, files written outside the chosen workspace, or a path that escapes `.yapply/`.
 
 ## How to report
 

@@ -11,7 +11,7 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-4a4f60?style=flat-square&labelColor=12141c"></a>
   <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-4a4f60?style=flat-square&labelColor=12141c">
   <img alt="API keys: 0" src="https://img.shields.io/badge/API%20keys-0-4a4f60?style=flat-square&labelColor=12141c">
-  <img alt="Telemetry off by default" src="https://img.shields.io/badge/telemetry-off%20by%20default-4a4f60?style=flat-square&labelColor=12141c">
+  <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-4a4f60?style=flat-square&labelColor=12141c">
   <a href="https://github.com/Faiz-k490/Yapply/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Faiz-k490/Yapply?style=flat-square&labelColor=12141c&color=4a4f60"></a>
 </p>
 
@@ -131,8 +131,6 @@ Every figure in this table is checked against the code by the test suite, so the
 | **8** | application stages tracked |
 | **9/9** | demo résumé lines traced to one of 4 verified facts |
 | **1** | dependency outside the Python standard library |
-| **6** | allow-listed telemetry events |
-| **Off** | telemetry, until you opt in |
 
 Installed, Yapply adds about 400 tokens to each session, and a skill loads its full instructions only when you use it. The full demo, from an empty folder to a rendered PDF, takes about 0.2 seconds on an Apple Silicon Mac. The test suite runs on Python 3.9 through 3.14.
 
@@ -140,9 +138,9 @@ Installed, Yapply adds about 400 tokens to each session, and a skill loads its f
 
 - **Your files stay in your folder.** Everything lives in `.yapply/` inside the directory you choose, and a generated `.gitignore` keeps it out of git.
 - **There is no Yapply server.** The only thing that reads your files is the AI agent you already use, under that provider's terms.
-- **Telemetry is off unless you turn it on.** Even then, events go only to an HTTPS address you choose and are limited to an allow-list of counts and status changes: no names, companies, job titles, URLs, file paths, or résumé text. You can preview the queue with `yapply telemetry preview`, and `DO_NOT_TRACK=1` overrides everything.
+- **No telemetry.** The CLI makes no network requests at all.
 
-The full contract is in the [Privacy policy](https://github.com/Faiz-k490/Yapply/blob/main/PRIVACY.md) and [docs/telemetry-contract.md](docs/telemetry-contract.md).
+The full contract is in the [Privacy policy](https://github.com/Faiz-k490/Yapply/blob/main/PRIVACY.md).
 
 ## FAQ
 
@@ -168,7 +166,6 @@ The skills call a small command-line tool that uses only the Python standard lib
 ./bin/yapply render-application acme-backend
 ./bin/yapply track acme-backend applied
 ./bin/yapply --root /tmp/yapply-demo demo
-./bin/yapply telemetry status
 ```
 
 Commands use the current directory unless `--root PATH` comes before the subcommand. The workspace layout:
@@ -179,11 +176,10 @@ Commands use the current directory unless `--root PATH` comes before the subcomm
 ├── profile.json        verified facts, identity, preferences
 ├── tracker.json        application stages
 ├── candidates.json     saved job leads
-├── applications/<slug>/
-│   ├── job.json
-│   ├── resume.json
-│   └── output/resume.pdf
-└── telemetry/events.jsonl
+└── applications/<slug>/
+    ├── job.json
+    ├── resume.json
+    └── output/resume.pdf
 ```
 
 </details>

@@ -21,5 +21,3 @@ Create a local source of truth for later applications without requiring a provid
 ## Privacy
 
 - Keep all career content inside the selected `.yapply/` workspace.
-- Do not enable telemetry without the user's explicit opt-in and an HTTPS collector endpoint.
-- If telemetry is discussed, read `<plugin-root>/docs/telemetry-contract.md` and explain that event payloads can be previewed before they are sent.

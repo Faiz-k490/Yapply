@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
 import re
 import struct
 import subprocess
@@ -120,7 +119,7 @@ class YapplyTests(unittest.TestCase):
         self.assertEqual(created, [])
         self.assertEqual(config_before, config_after)
         self.assertEqual((self.base / ".gitignore").read_text(), "*\n!.gitignore\n")
-        self.assertEqual(yapply.read_queue(self.base), [])
+        self.assertFalse((self.base / "telemetry").exists())
 
     def test_valid_application_requires_known_source_facts(self) -> None:
         self.write_valid_profile()
@@ -135,6 +134,32 @@ class YapplyTests(unittest.TestCase):
         yapply.write_json(resume_path, resume)
         errors, _ = yapply.validate_application(self.root, "example-role")
         self.assertTrue(any("unknown fact ID fact-invented" in error for error in errors))
+
+    def test_malformed_profile_facts_are_reported_not_raised(self) -> None:
+        self.write_valid_profile()
+        self.write_valid_application()
+        profile_path = self.base / "profile.json"
+        profile = yapply.read_json(profile_path)
+        for facts in (None, 0, False, "fact-project-one"):
+            with self.subTest(facts=facts):
+                profile["facts"] = facts
+                yapply.write_json(profile_path, profile)
+                errors, _ = yapply.validate_application(self.root, "example-role")
+                self.assertIn("profile: facts must be an array", errors)
+                # With no usable facts, every resume line loses its source.
+                self.assertTrue(any("unknown fact ID" in error for error in errors))
+
+        profile["facts"] = None
+        yapply.write_json(profile_path, profile)
+        completed = subprocess.run(
+            [sys.executable, str(SCRIPT), "--root", str(self.root), "validate-application", "example-role"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertNotIn("Traceback", completed.stderr)
+        self.assertIn("facts must be an array", completed.stdout + completed.stderr)
 
     @unittest.skipUnless(importlib.util.find_spec("reportlab"), "ReportLab is not installed")
     def test_render_valid_application_to_pdf(self) -> None:
@@ -159,32 +184,6 @@ class YapplyTests(unittest.TestCase):
         with self.assertRaises(yapply.YapplyError):
             yapply.create_application(self.root, "../escape")
 
-    def test_telemetry_is_opt_in_allow_listed_and_overridable(self) -> None:
-        self.write_valid_profile()
-        yapply.validate_profile_data(yapply.read_json(self.base / "profile.json"))
-        self.assertEqual(yapply.read_queue(self.base), [])
-
-        yapply.telemetry_enable(self.root, "https://telemetry.example.test/events")
-        result = yapply.main(["--root", str(self.root), "validate-profile"])
-        self.assertEqual(result, 0)
-        events = yapply.read_queue(self.base)
-        self.assertEqual(len(events), 1)
-        self.assertEqual(events[0]["event_name"], "profile_validated")
-        self.assertNotIn("installation_id", events[0])
-        self.assertIn("occurred_on", events[0])
-        serialized = json.dumps(events)
-        self.assertNotIn("Test Person", serialized)
-        self.assertNotIn("test@example.com", serialized)
-        self.assertEqual(
-            set(events[0]["properties"]),
-            {"outcome", "fact_count_bucket", "error_count_bucket"},
-        )
-
-        with mock.patch.dict(os.environ, {"DISABLE_TELEMETRY": "1"}, clear=False):
-            result = yapply.main(["--root", str(self.root), "validate-profile"])
-        self.assertEqual(result, 0)
-        self.assertEqual(len(yapply.read_queue(self.base)), 1)
-
     def test_cli_status_json(self) -> None:
         completed = subprocess.run(
             [sys.executable, str(SCRIPT), "--root", str(self.root), "status", "--json"],
@@ -196,7 +195,7 @@ class YapplyTests(unittest.TestCase):
         payload = json.loads(completed.stdout)
         self.assertFalse(payload["profile_valid"])
         self.assertEqual(payload["application_count"], 0)
-        self.assertFalse(payload["telemetry"]["enabled"])
+        self.assertNotIn("telemetry", payload)
 
     def test_clean_plugin_bundle_excludes_development_and_user_data(self) -> None:
         destination = self.root / "bundle" / "yapply"
@@ -249,6 +248,28 @@ class YapplyTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 2)
         self.assertTrue(sentinel.is_file())
 
+    def test_plugin_builder_force_replaces_output_link_not_its_target(self) -> None:
+        installed = self.root / "installed" / "yapply"
+        build = [sys.executable, str(BUILD_SCRIPT), "--output", str(installed)]
+        self.assertEqual(subprocess.run(build, check=False, capture_output=True).returncode, 0)
+        sentinel = installed / "keep-me.txt"
+        sentinel.write_text("safe", encoding="utf-8")
+        link = self.root / "dist" / "yapply"
+        link.parent.mkdir()
+        try:
+            link.symlink_to(installed, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"cannot create directory symlinks here: {exc}")
+        completed = subprocess.run(
+            [sys.executable, str(BUILD_SCRIPT), "--output", str(link), "--force"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertTrue(sentinel.is_file())
+        self.assertFalse(link.is_symlink())
+        self.assertTrue((link / ".yapply-plugin-bundle").is_file())
     def test_demo_without_reportlab_creates_nothing(self) -> None:
         demo_root = self.root / "no-reportlab"
         with mock.patch.dict(sys.modules, {"reportlab": None}):
@@ -330,18 +351,13 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(numbers["agent skills"], str(len(skills)))
         self.assertEqual(numbers["hosts: Claude Code and Codex"], str(len(hosts)))
         self.assertEqual(numbers["application stages tracked"], str(len(yapply.STATUSES)))
-        self.assertEqual(numbers["allow-listed telemetry events"], str(len(yapply.EVENT_PROPERTIES)))
         self.assertEqual(numbers["dependency outside the Python standard library"], str(len(requirements)))
         self.assertEqual(numbers["provider API keys needed"], "0")
         source = SCRIPT.read_text(encoding="utf-8")
         self.assertNotRegex(source, r"API_KEY|api_key")
         self.assertEqual(numbers["network requests the CLI makes on its own"], "0")
-        # The only request the CLI can make is the opt-in telemetry flush.
-        self.assertEqual(source.count("urlopen("), 1)
-        flush = source.split("def telemetry_flush", 1)[1].split("\ndef ", 1)[0]
-        self.assertIn("urlopen(", flush)
-        self.assertEqual(numbers["telemetry, until you opt in"], "Off")
-        self.assertFalse(yapply.config_template()["telemetry"]["enabled"])
+        self.assertNotIn("urllib", source)
+        self.assertNotIn("urlopen(", source)
 
     @unittest.skipUnless(importlib.util.find_spec("reportlab"), "ReportLab is not installed")
     def test_readme_demo_numbers_match_the_demo(self) -> None:

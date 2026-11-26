@@ -23,5 +23,4 @@ Create tailored material while maintaining a machine-checkable link to the user'
 - Do not write a claim whose supporting fact is merely related; the fact must directly support it.
 - Do not weaken provenance requirements to make validation pass.
 - Do not submit forms, send messages, or mark an application `applied` without explicit user authorization.
-- Never put posting or résumé content into telemetry.
 - If `render-application` reports that ReportLab is missing, ask the user before installing it, use the install command from the error message, and do not add `--break-system-packages` without their approval. The validated `resume.json` is still complete without the PDF.

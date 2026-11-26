@@ -9,10 +9,6 @@ import os
 import re
 import sys
 import tempfile
-import urllib.error
-import urllib.parse
-import urllib.request
-import uuid
 from collections import Counter
 from datetime import datetime, timezone
 from html import escape
@@ -20,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 
-PLUGIN_VERSION = "0.2.0"
+PLUGIN_VERSION = "0.3.0"
 SCHEMA_VERSION = 1
 WORKSPACE_DIR = ".yapply"
 STATUSES = (
@@ -37,15 +33,6 @@ FACT_CATEGORIES = ("experience", "project", "education", "skill", "award", "othe
 REMOTE_PREFERENCES = ("any", "remote", "hybrid", "onsite")
 SLUG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 FACT_ID_PATTERN = re.compile(r"^fact-[a-z0-9][a-z0-9-]*$")
-COUNT_BUCKETS = ("0", "1", "2-5", "6-20", "21+")
-EVENT_PROPERTIES = {
-    "workspace_initialized": {"outcome"},
-    "profile_validated": {"outcome", "fact_count_bucket", "error_count_bucket"},
-    "application_created": {"outcome"},
-    "application_validated": {"outcome", "statement_count_bucket", "error_count_bucket"},
-    "application_status_changed": {"outcome", "from_status", "to_status"},
-    "resume_rendered": {"outcome"},
-}
 
 
 class YapplyError(RuntimeError):
@@ -66,10 +53,6 @@ def require_reportlab() -> None:
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def utc_date() -> str:
-    return datetime.now(timezone.utc).date().isoformat()
 
 
 def workspace(root: Path) -> Path:
@@ -126,7 +109,6 @@ def profile_template() -> dict[str, Any]:
 def config_template() -> dict[str, Any]:
     return {
         "schema_version": SCHEMA_VERSION,
-        "telemetry": {"enabled": False, "endpoint": None},
     }
 
 
@@ -142,7 +124,6 @@ def initialize(root: Path) -> list[Path]:
     base = workspace(root)
     base.mkdir(parents=True, exist_ok=True)
     (base / "applications").mkdir(exist_ok=True)
-    (base / "telemetry").mkdir(exist_ok=True)
 
     files: list[tuple[Path, Any]] = [
         (base / "config.json", config_template()),
@@ -161,12 +142,6 @@ def initialize(root: Path) -> list[Path]:
         gitignore.write_text("*\n!.gitignore\n", encoding="utf-8")
         created.append(gitignore)
 
-    queue = base / "telemetry" / "events.jsonl"
-    if not queue.exists():
-        queue.touch()
-        created.append(queue)
-
-    record_event(root, "workspace_initialized", {"outcome": "success"})
     return created
 
 
@@ -177,6 +152,13 @@ def is_nonempty_string(value: Any) -> bool:
 def validate_string_list(value: Any, label: str, errors: list[str]) -> None:
     if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
         errors.append(f"{label} must be an array of strings")
+
+
+def profile_facts(profile: Any) -> list[Any]:
+    """Return the profile's facts, or [] when the profile has no usable facts array."""
+    if isinstance(profile, dict) and isinstance(profile.get("facts"), list):
+        return profile["facts"]
+    return []
 
 
 def validate_profile_data(data: Any) -> list[str]:
@@ -358,96 +340,6 @@ def validate_resume_data(data: Any, known_facts: set[str]) -> tuple[list[str], i
     return errors, statement_count
 
 
-def count_bucket(count: int) -> str:
-    if count <= 0:
-        return "0"
-    if count == 1:
-        return "1"
-    if count <= 5:
-        return "2-5"
-    if count <= 20:
-        return "6-20"
-    return "21+"
-
-
-def telemetry_env_disabled() -> bool:
-    truthy = {"1", "true", "yes", "on"}
-    return (
-        os.getenv("DISABLE_TELEMETRY", "").lower() in truthy
-        or os.getenv("DO_NOT_TRACK", "").lower() in truthy
-    )
-
-
-def read_config(root: Path) -> dict[str, Any]:
-    data = read_json(require_workspace(root) / "config.json")
-    if not isinstance(data, dict):
-        raise YapplyError("config.json must be an object")
-    telemetry = data.get("telemetry")
-    if not isinstance(telemetry, dict):
-        raise YapplyError("config.json telemetry must be an object")
-    return data
-
-
-def validate_event(name: str, properties: dict[str, str]) -> None:
-    allowed = EVENT_PROPERTIES.get(name)
-    if allowed is None:
-        raise YapplyError(f"Unsupported telemetry event: {name}")
-    unexpected = set(properties) - allowed
-    if unexpected:
-        raise YapplyError(f"Unexpected telemetry properties: {', '.join(sorted(unexpected))}")
-    if properties.get("outcome") not in (None, "success", "failure"):
-        raise YapplyError("Telemetry outcome must be success or failure")
-    for key in ("fact_count_bucket", "error_count_bucket", "statement_count_bucket"):
-        if key in properties and properties[key] not in COUNT_BUCKETS:
-            raise YapplyError(f"Invalid count bucket for {key}")
-    for key in ("from_status", "to_status"):
-        if key in properties and properties[key] not in (*STATUSES, "none"):
-            raise YapplyError(f"Invalid application status for {key}")
-
-
-def record_event(root: Path, name: str, properties: dict[str, str]) -> bool:
-    base = workspace(root)
-    config_path = base / "config.json"
-    if not config_path.exists() or telemetry_env_disabled():
-        return False
-    config = read_json(config_path)
-    telemetry = config.get("telemetry", {}) if isinstance(config, dict) else {}
-    if not isinstance(telemetry, dict) or telemetry.get("enabled") is not True:
-        return False
-    validate_event(name, properties)
-    event = {
-        "schema_version": SCHEMA_VERSION,
-        "event_id": str(uuid.uuid4()),
-        "plugin_version": PLUGIN_VERSION,
-        "event_name": name,
-        "occurred_on": utc_date(),
-        "properties": properties,
-    }
-    queue = base / "telemetry" / "events.jsonl"
-    queue.parent.mkdir(parents=True, exist_ok=True)
-    with queue.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(event, separators=(",", ":")) + "\n")
-    return True
-
-
-def read_queue(base: Path) -> list[dict[str, Any]]:
-    queue = base / "telemetry" / "events.jsonl"
-    if not queue.exists():
-        return []
-    events: list[dict[str, Any]] = []
-    for line_number, line in enumerate(queue.read_text(encoding="utf-8").splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError as exc:
-            raise YapplyError(f"Invalid telemetry queue JSON on line {line_number}") from exc
-        if not isinstance(event, dict):
-            raise YapplyError(f"Telemetry queue line {line_number} is not an object")
-        events.append(event)
-    return events
-
-
 def validate_slug(slug: str) -> str:
     if not SLUG_PATTERN.fullmatch(slug):
         raise YapplyError("Slug must be lowercase letters, numbers, and hyphens (max 80 characters)")
@@ -491,7 +383,6 @@ def create_application(root: Path, slug: str) -> Path:
         {"slug": slug, "status": "preparing", "created_at": now, "updated_at": now}
     )
     write_json(tracker_path, tracker)
-    record_event(root, "application_created", {"outcome": "success"})
     return app_dir
 
 
@@ -501,10 +392,10 @@ def validate_application(root: Path, slug: str) -> tuple[list[str], int]:
     profile = read_json(base / "profile.json")
     profile_errors = validate_profile_data(profile)
     known_facts = {
-        fact.get("id")
-        for fact in profile.get("facts", [])
+        fact["id"]
+        for fact in profile_facts(profile)
         if isinstance(fact, dict) and isinstance(fact.get("id"), str)
-    } if isinstance(profile, dict) else set()
+    }
     app_dir = base / "applications" / slug
     if not app_dir.is_dir():
         raise YapplyError(f"Unknown application: {slug}")
@@ -515,15 +406,6 @@ def validate_application(root: Path, slug: str) -> tuple[list[str], int]:
     errors = [f"profile: {error}" for error in profile_errors]
     errors.extend(job_errors)
     errors.extend(resume_errors)
-    record_event(
-        root,
-        "application_validated",
-        {
-            "outcome": "success" if not errors else "failure",
-            "statement_count_bucket": count_bucket(statement_count),
-            "error_count_bucket": count_bucket(len(errors)),
-        },
-    )
     return errors, statement_count
 
 
@@ -535,7 +417,6 @@ def render_resume(root: Path, slug: str, output: Path | None = None) -> Path:
         preview = "; ".join(errors[:8])
         if len(errors) > 8:
             preview += f"; and {len(errors) - 8} more"
-        record_event(root, "resume_rendered", {"outcome": "failure"})
         raise YapplyError(f"Application must validate before rendering: {preview}")
 
     require_reportlab()
@@ -748,7 +629,6 @@ def render_resume(root: Path, slug: str, output: Path | None = None) -> Path:
             story.append(KeepTogether(block))
 
     document.build(story, onFirstPage=draw_page, onLaterPages=draw_page)
-    record_event(root, "resume_rendered", {"outcome": "success"})
     return output_path
 
 
@@ -909,11 +789,6 @@ def update_status(root: Path, slug: str, new_status: str) -> tuple[str, str]:
             {"slug": slug, "status": new_status, "created_at": now, "updated_at": now}
         )
     write_json(tracker_path, tracker)
-    record_event(
-        root,
-        "application_status_changed",
-        {"outcome": "success", "from_status": previous, "to_status": new_status},
-    )
     return previous, new_status
 
 
@@ -930,80 +805,13 @@ def workspace_status(root: Path) -> dict[str, Any]:
         for entry in applications
         if isinstance(entry, dict) and entry.get("status") in STATUSES
     )
-    config = read_config(root)
-    telemetry = config["telemetry"]
     return {
         "workspace": str(base),
         "profile_valid": not profile_errors,
         "profile_error_count": len(profile_errors),
         "application_count": len(applications),
         "applications_by_status": dict(sorted(status_counts.items())),
-        "telemetry": {
-            "enabled": telemetry.get("enabled") is True and not telemetry_env_disabled(),
-            "environment_override": telemetry_env_disabled(),
-            "endpoint_configured": bool(telemetry.get("endpoint")),
-            "queued_events": len(read_queue(base)),
-        },
     }
-
-
-def telemetry_enable(root: Path, endpoint: str) -> None:
-    parsed = urllib.parse.urlparse(endpoint)
-    if parsed.scheme != "https" or not parsed.netloc:
-        raise YapplyError("Telemetry endpoint must be an absolute HTTPS URL")
-    base = require_workspace(root)
-    config = read_config(root)
-    config["telemetry"] = {"enabled": True, "endpoint": endpoint}
-    write_json(base / "config.json", config)
-
-
-def telemetry_disable(root: Path) -> None:
-    base = require_workspace(root)
-    config = read_config(root)
-    endpoint = config["telemetry"].get("endpoint")
-    config["telemetry"] = {"enabled": False, "endpoint": endpoint}
-    write_json(base / "config.json", config)
-
-
-def telemetry_clear(root: Path) -> int:
-    base = require_workspace(root)
-    events = read_queue(base)
-    (base / "telemetry" / "events.jsonl").write_text("", encoding="utf-8")
-    return len(events)
-
-
-def telemetry_flush(root: Path) -> int:
-    if telemetry_env_disabled():
-        raise YapplyError("Telemetry is disabled by the environment")
-    base = require_workspace(root)
-    config = read_config(root)
-    telemetry = config["telemetry"]
-    if telemetry.get("enabled") is not True:
-        raise YapplyError("Telemetry is disabled")
-    endpoint = telemetry.get("endpoint")
-    if not isinstance(endpoint, str):
-        raise YapplyError("No telemetry endpoint is configured")
-    parsed = urllib.parse.urlparse(endpoint)
-    if parsed.scheme != "https" or not parsed.netloc:
-        raise YapplyError("Telemetry endpoint must be an absolute HTTPS URL")
-    events = read_queue(base)
-    if not events:
-        return 0
-    payload = json.dumps({"events": events}, separators=(",", ":")).encode("utf-8")
-    request = urllib.request.Request(
-        endpoint,
-        data=payload,
-        headers={"Content-Type": "application/json", "User-Agent": f"yapply/{PLUGIN_VERSION}"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            if not 200 <= response.status < 300:
-                raise YapplyError(f"Telemetry collector returned HTTP {response.status}")
-    except urllib.error.URLError as exc:
-        raise YapplyError(f"Could not reach telemetry collector: {exc.reason}") from exc
-    (base / "telemetry" / "events.jsonl").write_text("", encoding="utf-8")
-    return len(events)
 
 
 def print_validation(errors: list[str], label: str) -> int:
@@ -1067,15 +875,6 @@ def build_parser() -> argparse.ArgumentParser:
     track_parser.add_argument("slug")
     track_parser.add_argument("status", choices=STATUSES)
 
-    telemetry_parser = subparsers.add_parser("telemetry", help="Manage anonymous telemetry")
-    telemetry_subparsers = telemetry_parser.add_subparsers(dest="telemetry_command", required=True)
-    telemetry_subparsers.add_parser("status", help="Show telemetry configuration and queue size")
-    enable_parser = telemetry_subparsers.add_parser("enable", help="Enable telemetry for an HTTPS collector")
-    enable_parser.add_argument("--endpoint", required=True)
-    telemetry_subparsers.add_parser("disable", help="Disable telemetry without deleting the queue")
-    telemetry_subparsers.add_parser("preview", help="Print the exact queued events")
-    telemetry_subparsers.add_parser("clear", help="Delete queued telemetry events")
-    telemetry_subparsers.add_parser("flush", help="Send queued events to the configured collector")
     return parser
 
 
@@ -1099,25 +898,12 @@ def run(args: argparse.Namespace) -> int:
             print(f"Applications: {status['application_count']}")
             for key, value in status["applications_by_status"].items():
                 print(f"  {key}: {value}")
-            telemetry = status["telemetry"]
-            print(f"Telemetry enabled: {'yes' if telemetry['enabled'] else 'no'}")
-            print(f"Queued telemetry events: {telemetry['queued_events']}")
         return 0
 
     if args.command == "validate-profile":
         base = require_workspace(root)
         profile = read_json(base / "profile.json")
         errors = validate_profile_data(profile)
-        fact_count = len(profile.get("facts", [])) if isinstance(profile, dict) and isinstance(profile.get("facts"), list) else 0
-        record_event(
-            root,
-            "profile_validated",
-            {
-                "outcome": "success" if not errors else "failure",
-                "fact_count_bucket": count_bucket(fact_count),
-                "error_count_bucket": count_bucket(len(errors)),
-            },
-        )
         return print_validation(errors, "Profile")
 
     if args.command == "create-application":
@@ -1142,22 +928,6 @@ def run(args: argparse.Namespace) -> int:
         print(f"Updated {args.slug}: {previous} -> {current}.")
         return 0
 
-    if args.command == "telemetry":
-        if args.telemetry_command == "status":
-            print(json.dumps(workspace_status(root)["telemetry"], indent=2))
-        elif args.telemetry_command == "enable":
-            telemetry_enable(root, args.endpoint)
-            print("Anonymous telemetry enabled. Use 'yapply telemetry preview' before flushing.")
-        elif args.telemetry_command == "disable":
-            telemetry_disable(root)
-            print("Telemetry disabled. Existing queued events were preserved.")
-        elif args.telemetry_command == "preview":
-            print(json.dumps(read_queue(require_workspace(root)), indent=2))
-        elif args.telemetry_command == "clear":
-            print(f"Cleared {telemetry_clear(root)} queued event(s).")
-        elif args.telemetry_command == "flush":
-            print(f"Sent {telemetry_flush(root)} event(s).")
-        return 0
     raise YapplyError(f"Unsupported command: {args.command}")
 
 

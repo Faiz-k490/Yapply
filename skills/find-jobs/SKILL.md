@@ -15,7 +15,7 @@ Build a current, evidence-backed shortlist grounded in the user's preferences an
 4. Search current, primary job sources. Open each shortlisted posting and verify that it is live, its location, employment type, experience expectations, and any work-authorization constraint.
 5. Rank roles using only stated preferences and source facts. Separate hard eligibility checks from softer fit signals.
 6. Present a compact shortlist with role, employer, location, direct posting link, eligibility result, and the source-fact IDs supporting the fit assessment.
-7. When the user asks to save the shortlist, append records to `.yapply/candidates.json`. Store the posting text or a faithful snapshot only in the local workspace; telemetry must never receive company names, titles, URLs, or descriptions.
+7. When the user asks to save the shortlist, append records to `.yapply/candidates.json`. Store the posting text or a faithful snapshot only in the local workspace.
 
 ## Guardrails
 

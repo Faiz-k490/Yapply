@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sys
 import tempfile
@@ -26,8 +27,10 @@ BUNDLE_MARKER = ".yapply-plugin-bundle"
 
 
 def copy_bundle(destination: Path, force: bool = False) -> Path:
-    destination = destination.expanduser().resolve()
-    if destination.name != "yapply" or destination == SOURCE_ROOT:
+    # Make the path absolute without following symlinks: if the output is a link,
+    # --force replaces the link, never the directory it points at.
+    destination = Path(os.path.abspath(destination.expanduser()))
+    if destination.name != "yapply" or destination.resolve() == SOURCE_ROOT:
         raise ValueError("Output must be a dedicated directory named 'yapply', such as dist/yapply")
     if destination.exists() or destination.is_symlink():
         if not force:
